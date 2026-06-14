@@ -194,14 +194,12 @@ type SessionStat struct {
 	FinishedAt    *time.Time           `json:"finished_at"`
 	AttemptNum    int                  `json:"attempt_num"`
 	TabSwitches   int                  `json:"tab_switches"`
-	CorrectCount  int                  `json:"correct_count"`  // верных ответов в попытке
-	AnsweredCount int                  `json:"answered_count"` // всего отвеченных вопросов
-	TotalTimeMs   int                  `json:"total_time_ms"`  // суммарное время на ответы
-	Answers       []SessionAnswerBrief `json:"answers"`        // поответная правильность (матрица)
+	CorrectCount  int                  `json:"correct_count"`
+	AnsweredCount int                  `json:"answered_count"`
+	TotalTimeMs   int                  `json:"total_time_ms"`
+	Answers       []SessionAnswerBrief `json:"answers"`
 }
 
-// SessionAnswerBrief — компактная правильность одного ответа ученика,
-// чтобы фронт мог построить матрицу «участник × вопрос».
 type SessionAnswerBrief struct {
 	QuestionID uuid.UUID `json:"question_id"`
 	IsCorrect  *bool     `json:"is_correct"`
@@ -218,7 +216,6 @@ type QuestionStat struct {
 	Options      []OptionStat `json:"options"`
 }
 
-// OptionStat — сколько раз вариант ответа был выбран учениками.
 type OptionStat struct {
 	AnswerID      uuid.UUID `json:"answer_id"`
 	Text          string    `json:"text"`
@@ -242,8 +239,6 @@ type AuthResponse struct {
 	User  User   `json:"user"`
 }
 
-// UpdateProfileRequest — редактирование профиля учителя.
-// CurrentPassword обязателен только при смене пароля.
 type UpdateProfileRequest struct {
 	Name            string `json:"name" binding:"required,min=1"`
 	Email           string `json:"email" binding:"required,email"`

@@ -33,7 +33,6 @@ func NewQuizHandler(quizSvc *service.QuizService, quizRepo *repository.QuizRepos
 	return &QuizHandler{quizSvc: quizSvc, quizRepo: quizRepo, cfg: cfg}
 }
 
-// ── POST /api/quizzes/generate ────────────────────────────────────────────────
 func (h *QuizHandler) Generate(c *gin.Context) {
 	userID := mustUserID(c)
 
@@ -41,7 +40,7 @@ func (h *QuizHandler) Generate(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes)
 
 	if err := c.Request.ParseMultipartForm(maxBytes); err != nil {
-		// Might be plain JSON
+
 	}
 
 	req := &models.GenerateQuizRequest{
@@ -106,7 +105,6 @@ func (h *QuizHandler) Generate(c *gin.Context) {
 	c.JSON(http.StatusCreated, quiz)
 }
 
-// ── GET /api/quizzes ──────────────────────────────────────────────────────────
 func (h *QuizHandler) List(c *gin.Context) {
 	userID := mustUserID(c)
 	quizzes, err := h.quizRepo.ListByUser(c.Request.Context(), userID)
@@ -117,7 +115,6 @@ func (h *QuizHandler) List(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"quizzes": quizzes})
 }
 
-// ── GET /api/quizzes/:id ──────────────────────────────────────────────────────
 func (h *QuizHandler) Get(c *gin.Context) {
 	userID := mustUserID(c)
 	quizID, err := uuid.Parse(c.Param("id"))
@@ -134,7 +131,6 @@ func (h *QuizHandler) Get(c *gin.Context) {
 	c.JSON(http.StatusOK, quiz)
 }
 
-// ── PUT /api/quizzes/:id ──────────────────────────────────────────────────────
 func (h *QuizHandler) Update(c *gin.Context) {
 	userID := mustUserID(c)
 	quizID, err := uuid.Parse(c.Param("id"))
@@ -157,8 +153,6 @@ func (h *QuizHandler) Update(c *gin.Context) {
 		return
 	}
 
-	// body.Questions == nil — поле не прислали, вопросы не трогаем.
-	// Пустой (но не nil) срез — редактор намеренно очистил все вопросы.
 	if body.Questions != nil {
 		if err := h.quizRepo.SaveQuestions(c.Request.Context(), quizID, body.Questions); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -169,9 +163,6 @@ func (h *QuizHandler) Update(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "updated"})
 }
 
-// ── POST /api/uploads/image ───────────────────────────────────────────────────
-// Принимает картинку (multipart, поле "file") и возвращает её публичный URL.
-// Файлы сохраняются в ./static/uploads и раздаются как /static/uploads/*.
 func (h *QuizHandler) UploadImage(c *gin.Context) {
 	maxBytes := int64(h.cfg.Upload.MaxSizeMB) << 20
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes)
@@ -189,7 +180,6 @@ func (h *QuizHandler) UploadImage(c *gin.Context) {
 		return
 	}
 
-	// Определяем тип по содержимому, а не по расширению, которое легко подделать.
 	ext, ok := imageExt(http.DetectContentType(data))
 	if !ok {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "unsupported image type (allowed: jpeg, png, gif, webp)"})
@@ -211,7 +201,6 @@ func (h *QuizHandler) UploadImage(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"url": "/static/uploads/" + name})
 }
 
-// imageExt сопоставляет MIME-тип расширению; пустой второй результат — тип не поддержан.
 func imageExt(contentType string) (string, bool) {
 	switch contentType {
 	case "image/jpeg":
@@ -227,7 +216,6 @@ func imageExt(contentType string) (string, bool) {
 	}
 }
 
-// ── DELETE /api/quizzes/:id ───────────────────────────────────────────────────
 func (h *QuizHandler) Delete(c *gin.Context) {
 	userID := mustUserID(c)
 	quizID, err := uuid.Parse(c.Param("id"))
@@ -242,7 +230,6 @@ func (h *QuizHandler) Delete(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "deleted"})
 }
 
-// ── POST /api/quizzes/:id/publish ────────────────────────────────────────────
 func (h *QuizHandler) Publish(c *gin.Context) {
 	userID := mustUserID(c)
 	quizID, _ := uuid.Parse(c.Param("id"))
@@ -260,7 +247,6 @@ func (h *QuizHandler) Publish(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"status": "published"})
 }
 
-// ── POST /api/quizzes/:id/sessions ───────────────────────────────────────────
 func (h *QuizHandler) CreateSession(c *gin.Context) {
 	quizID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
@@ -284,7 +270,6 @@ func (h *QuizHandler) CreateSession(c *gin.Context) {
 	})
 }
 
-// ── POST /api/quizzes/:id/group-sessions ─────────────────────────────────────
 func (h *QuizHandler) CreateGroupSession(c *gin.Context) {
 	userID := mustUserID(c)
 	quizID, err := uuid.Parse(c.Param("id"))
@@ -299,7 +284,6 @@ func (h *QuizHandler) CreateGroupSession(c *gin.Context) {
 		return
 	}
 
-	// Генерируем код доступа, если не передан
 	accessCode := req.AccessCode
 	if accessCode == "" {
 		accessCode = generateRandomCode(6)
@@ -339,7 +323,6 @@ func (h *QuizHandler) CreateGroupSession(c *gin.Context) {
 	})
 }
 
-// ── POST /api/group/:access_code/join ────────────────────────────────────────
 func (h *QuizHandler) JoinGroupSession(c *gin.Context) {
 	accessCode := strings.ToUpper(c.Param("access_code"))
 
@@ -355,7 +338,6 @@ func (h *QuizHandler) JoinGroupSession(c *gin.Context) {
 		return
 	}
 
-	// Проверка: не началось ли ещё?
 	if groupSession.StartTime != nil && time.Now().Before(*groupSession.StartTime) {
 		c.JSON(http.StatusOK, gin.H{
 			"status":     "waiting",
@@ -366,7 +348,6 @@ func (h *QuizHandler) JoinGroupSession(c *gin.Context) {
 		return
 	}
 
-	// Создаём персональную сессию ученика
 	studentSession := &models.QuizSession{
 		QuizID:         groupSession.QuizID,
 		Mode:           models.ModeGroup,
@@ -379,7 +360,6 @@ func (h *QuizHandler) JoinGroupSession(c *gin.Context) {
 		return
 	}
 
-	// Инициализируем запись в результатах
 	_ = h.quizRepo.InitGroupResult(c.Request.Context(), groupSession.ID, req.StudentName)
 
 	var endsIn *float64
@@ -397,7 +377,6 @@ func (h *QuizHandler) JoinGroupSession(c *gin.Context) {
 	})
 }
 
-// ── GET /api/group/:access_code/info ─────────────────────────────────────────
 func (h *QuizHandler) GetGroupSessionInfo(c *gin.Context) {
 	accessCode := strings.ToUpper(c.Param("access_code"))
 
@@ -429,7 +408,6 @@ func (h *QuizHandler) GetGroupSessionInfo(c *gin.Context) {
 	c.JSON(http.StatusOK, response)
 }
 
-// ── GET /api/group/:access_code/leaderboard ──────────────────────────────────
 func (h *QuizHandler) GetLeaderboard(c *gin.Context) {
 	accessCode := strings.ToUpper(c.Param("access_code"))
 
@@ -445,7 +423,6 @@ func (h *QuizHandler) GetLeaderboard(c *gin.Context) {
 	})
 }
 
-// ── POST /api/group/:access_code/finish ──────────────────────────────────────
 func (h *QuizHandler) FinishGroupSession(c *gin.Context) {
 	userID := mustUserID(c)
 	accessCode := strings.ToUpper(c.Param("access_code"))
@@ -464,9 +441,6 @@ func (h *QuizHandler) FinishGroupSession(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"status": "closed"})
 }
 
-// ── GET /api/sessions/:token ──────────────────────────────────────────────────
-// seedFromToken превращает токен сессии в детерминированный seed для
-// перемешивания — один и тот же токен всегда даёт одинаковый порядок.
 func seedFromToken(token string) int64 {
 	h := fnv.New64a()
 	_, _ = h.Write([]byte(token))
@@ -487,15 +461,12 @@ func (h *QuizHandler) GetSession(c *gin.Context) {
 		return
 	}
 
-	// Hide is_correct from student view
 	for i := range questions {
 		for j := range questions[i].Answers {
 			questions[i].Answers[j].IsCorrect = false
 		}
 	}
 
-	// Параметры квиза (лимит времени и попыток) нужны плееру для таймера
-	// и кнопки «Пройти ещё раз».
 	var timeLimit *int
 	attemptLimit := 1
 	attemptsUsed := 0
@@ -504,9 +475,6 @@ func (h *QuizHandler) GetSession(c *gin.Context) {
 		attemptLimit = quiz.AttemptLimit
 		attemptsUsed = h.quizSvc.AttemptsUsed(c.Request.Context(), session.QuizID, session.StudentName)
 
-		// Перемешиваем вопросы/ответы согласно настройкам квиза. Порядок
-		// детерминирован токеном сессии — он стабилен при перезагрузке
-		// страницы, но различается между учениками.
 		if quiz.ShuffleQuestions || quiz.ShuffleAnswers {
 			rng := rand.New(rand.NewSource(seedFromToken(token)))
 			if quiz.ShuffleQuestions {
@@ -534,8 +502,6 @@ func (h *QuizHandler) GetSession(c *gin.Context) {
 	})
 }
 
-// ── POST /api/sessions/:token/retry ───────────────────────────────────────────
-// Создаёт новую попытку для того же ученика, если лимит попыток не исчерпан.
 func (h *QuizHandler) RetryAttempt(c *gin.Context) {
 	token := c.Param("token")
 	session, err := h.quizSvc.RetryAttempt(c.Request.Context(), token)
@@ -546,7 +512,6 @@ func (h *QuizHandler) RetryAttempt(c *gin.Context) {
 	c.JSON(http.StatusCreated, session)
 }
 
-// ── POST /api/quizzes/:id/questions/:qid/regenerate ──────────────────────────
 func (h *QuizHandler) RegenerateQuestion(c *gin.Context) {
 	userID := mustUserID(c)
 	quizID, err := uuid.Parse(c.Param("id"))
@@ -567,7 +532,6 @@ func (h *QuizHandler) RegenerateQuestion(c *gin.Context) {
 	c.JSON(http.StatusOK, newQ)
 }
 
-// ── POST /api/sessions/:token/identify ───────────────────────────────────────
 func (h *QuizHandler) IdentifySession(c *gin.Context) {
 	token := c.Param("token")
 
@@ -592,7 +556,6 @@ func (h *QuizHandler) IdentifySession(c *gin.Context) {
 	c.JSON(http.StatusOK, session)
 }
 
-// ── POST /api/sessions/:token/answers ────────────────────────────────────────
 func (h *QuizHandler) SubmitAnswer(c *gin.Context) {
 	token := c.Param("token")
 
@@ -627,14 +590,11 @@ func (h *QuizHandler) SubmitAnswer(c *gin.Context) {
 		return
 	}
 
-	// Если это групповая сессия — обновляем результат в топе
 	_ = h.quizSvc.UpdateGroupResult(c.Request.Context(), token)
 
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 
-// ── POST /api/sessions/:token/tab-switch ─────────────────────────────────────
-// «Режим честности»: фронтенд сообщает о каждом уходе с вкладки квиза.
 func (h *QuizHandler) ReportTabSwitch(c *gin.Context) {
 	token := c.Param("token")
 	count, err := h.quizSvc.RecordTabSwitch(c.Request.Context(), token)
@@ -645,7 +605,6 @@ func (h *QuizHandler) ReportTabSwitch(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"tab_switches": count})
 }
 
-// ── POST /api/sessions/:token/finish ─────────────────────────────────────────
 func (h *QuizHandler) FinishSession(c *gin.Context) {
 	token := c.Param("token")
 	session, err := h.quizSvc.FinishSession(c.Request.Context(), token)
@@ -654,13 +613,11 @@ func (h *QuizHandler) FinishSession(c *gin.Context) {
 		return
 	}
 
-	// Если это групповая сессия — финализируем результат в топе
 	_ = h.quizSvc.FinalizeGroupResult(c.Request.Context(), token)
 
 	c.JSON(http.StatusOK, session)
 }
 
-// ── GET /api/quizzes/:id/sessions/:sessionId ─────────────────────────────────
 func (h *QuizHandler) SessionDetails(c *gin.Context) {
 	userID := mustUserID(c)
 	quizID, err := uuid.Parse(c.Param("id"))
@@ -705,7 +662,6 @@ func (h *QuizHandler) SessionDetails(c *gin.Context) {
 	})
 }
 
-// ── GET /api/quizzes/:id/stats.csv ───────────────────────────────────────────
 func (h *QuizHandler) StatsCSV(c *gin.Context) {
 	userID := mustUserID(c)
 	quizID, err := uuid.Parse(c.Param("id"))
@@ -747,7 +703,6 @@ func (h *QuizHandler) StatsCSV(c *gin.Context) {
 	}
 }
 
-// ── GET /api/quizzes/:id/stats ────────────────────────────────────────────────
 func (h *QuizHandler) Stats(c *gin.Context) {
 	userID := mustUserID(c)
 	quizID, err := uuid.Parse(c.Param("id"))
@@ -764,7 +719,6 @@ func (h *QuizHandler) Stats(c *gin.Context) {
 	c.JSON(http.StatusOK, stats)
 }
 
-// ── helpers ───────────────────────────────────────────────────────────────────
 func mustUserID(c *gin.Context) uuid.UUID {
 	return c.MustGet("user_id").(uuid.UUID)
 }

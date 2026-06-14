@@ -101,18 +101,12 @@ func (r *QuizRepository) Update(ctx context.Context, q *models.Quiz) error {
 }
 
 func (r *QuizRepository) Delete(ctx context.Context, id, userID uuid.UUID) error {
-	// session_answers.question_id ссылается на questions(id) без ON DELETE CASCADE,
-	// поэтому каскадное удаление квиза (quizzes → questions) упирается в этот FK,
-	// если у квиза есть пройденные сессии с ответами. Удаляем ответы сессий явно
-	// в транзакции, остальное (questions, answers, quiz_sessions, group_*) убирают
-	// существующие каскады от quizzes.
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 
-	// Проверяем владельца, чтобы не удалить чужой квиз.
 	var owner uuid.UUID
 	if err := tx.QueryRowContext(ctx, `SELECT user_id FROM quizzes WHERE id=$1`, id).Scan(&owner); err != nil {
 		if err == sql.ErrNoRows {
@@ -144,16 +138,6 @@ func (r *QuizRepository) SaveQuestions(ctx context.Context, quizID uuid.UUID, qu
 		return err
 	}
 	defer tx.Rollback()
-
-	// Сохраняем вопросы как diff, а НЕ полным пересозданием. Раньше функция
-	// удаляла session_answers и все вопросы, заново вставляя вопросы с новыми
-	// id — из-за этого любое сохранение квиза в редакторе стирало ответы
-	// учеников и всю статистику прохождений. Теперь:
-	//   • существующие вопросы (пришли с id) — UPDATE на месте, id сохраняется,
-	//     поэтому связанные session_answers остаются валидными;
-	//   • новые вопросы (без id) — INSERT;
-	//   • вопросы, которых больше нет в payload, — DELETE (ON DELETE CASCADE
-	//     уберёт их session_answers).
 
 	keepIDs := make([]uuid.UUID, 0, len(questions))
 	for i := range questions {
@@ -195,7 +179,6 @@ func (r *QuizRepository) SaveQuestions(ctx context.Context, quizID uuid.UUID, qu
 			if err != nil {
 				return fmt.Errorf("update question %d: %w", i, err)
 			}
-			// id пришёл, но такого вопроса нет (рассинхрон клиента) — создаём.
 			if n, _ := res.RowsAffected(); n == 0 {
 				if err := tx.QueryRowContext(ctx, `
 					INSERT INTO questions (id, quiz_id, position, type, text, explanation, image_url, time_limit_secs)
@@ -208,9 +191,6 @@ func (r *QuizRepository) SaveQuestions(ctx context.Context, quizID uuid.UUID, qu
 			}
 		}
 
-		// Варианты ответа пересоздаём для вопроса целиком: их немного, и они не
-		// связаны внешним ключом с session_answers (там selected_answer_ids —
-		// обычный массив uuid, без FK). id сохраняем, если он пришёл.
 		if _, err := tx.ExecContext(ctx, `DELETE FROM answers WHERE question_id=$1`, q.ID); err != nil {
 			return fmt.Errorf("clear answers for question %d: %w", i, err)
 		}
@@ -309,9 +289,6 @@ func (r *QuizRepository) GetSessionByToken(ctx context.Context, token string) (*
 	return s, err
 }
 
-// IncrementTabSwitches увеличивает счётчик переключений вкладки на 1.
-// Работает только для незавершённых сессий, чтобы нельзя было «накрутить»
-// счётчик после сдачи квиза.
 func (r *QuizRepository) IncrementTabSwitches(ctx context.Context, token string) (int, error) {
 	var count int
 	err := r.db.QueryRowContext(ctx, `
@@ -430,7 +407,6 @@ func (r *QuizRepository) GetStats(ctx context.Context, quizID, userID uuid.UUID)
 	}
 	defer qRows.Close()
 
-	// qIndex: question_id → индекс в stats.Questions, чтобы подвесить варианты.
 	qIndex := map[uuid.UUID]int{}
 	for qRows.Next() {
 		var qs models.QuestionStat
@@ -447,7 +423,6 @@ func (r *QuizRepository) GetStats(ctx context.Context, quizID, userID uuid.UUID)
 		return nil, err
 	}
 
-	// Разбивка по вариантам ответа: сколько учеников выбрало каждый вариант.
 	oRows, err := r.db.QueryContext(ctx, `
 		SELECT a.question_id, a.id, a.text, a.is_correct,
 		       COUNT(sa.id) FILTER (WHERE sa.selected_answer_ids @> ARRAY[a.id])
@@ -493,7 +468,6 @@ func (r *QuizRepository) GetStats(ctx context.Context, quizID, userID uuid.UUID)
 	}
 	defer sRows.Close()
 
-	// sIndex: session_id → индекс, чтобы подвесить поответную матрицу.
 	sIndex := map[uuid.UUID]int{}
 	for sRows.Next() {
 		var ss models.SessionStat
@@ -508,7 +482,6 @@ func (r *QuizRepository) GetStats(ctx context.Context, quizID, userID uuid.UUID)
 		return nil, err
 	}
 
-	// Матрица «участник × вопрос»: правильность каждого ответа каждой сессии.
 	mRows, err := r.db.QueryContext(ctx, `
 		SELECT sa.session_id, sa.question_id, sa.is_correct
 		FROM session_answers sa

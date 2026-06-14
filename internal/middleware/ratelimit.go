@@ -11,7 +11,6 @@ import (
 	"github.com/quizgen/quizgen/internal/repository"
 )
 
-// RateLimit limits LLM generation requests per authenticated user.
 func RateLimit(userRepo *repository.UserRepository, cfg config.RateLimitConfig) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userIDRaw, exists := c.Get("user_id")
@@ -26,13 +25,11 @@ func RateLimit(userRepo *repository.UserRepository, cfg config.RateLimitConfig) 
 			return
 		}
 
-		// Truncate current time to window boundary
 		now := time.Now()
 		windowStart := now.Truncate(cfg.Window).Unix()
 
 		count, err := userRepo.IncrementRateLimit(c.Request.Context(), userID, windowStart)
 		if err != nil {
-			// On DB error, allow the request through (fail open)
 			c.Next()
 			return
 		}

@@ -61,10 +61,8 @@ func main() {
 	r := gin.New()
 	r.Use(gin.Logger(), gin.Recovery())
 
-	// ← CORS Middleware (поддержка внешних подключений)
 	r.Use(corsMiddleware(cfg.CORS))
 
-	// Static files & SPA
 	r.Static("/assets", "./static/assets")
 	r.Static("/static", "./static")
 	r.StaticFile("/favicon.ico", "./static/favicon.ico")
@@ -73,7 +71,6 @@ func main() {
 		c.File("./static/index.html")
 	})
 
-	// Health check
 	r.GET("/health", func(c *gin.Context) {
 		if err := database.PingContext(c.Request.Context()); err != nil {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "unhealthy", "db": err.Error()})
@@ -82,7 +79,6 @@ func main() {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
 
-	// SPA fallback: всё, что не /api и не /assets, отдаёт index.html.
 	r.NoRoute(func(c *gin.Context) {
 		p := c.Request.URL.Path
 		if strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, "/assets/") || strings.HasPrefix(p, "/static/") {
@@ -95,14 +91,12 @@ func main() {
 	// ── API routes ────────────────────────────────────────────────────────────
 	api := r.Group("/api")
 
-	// Auth (public)
 	auth := api.Group("/auth")
 	{
 		auth.POST("/register", authHandler.Register)
 		auth.POST("/login", authHandler.Login)
 	}
 
-	// Public quiz play (student, no auth needed)
 	api.GET("/sessions/:token", quizHandler.GetSession)
 	api.POST("/sessions/:token/identify", quizHandler.IdentifySession)
 	api.POST("/sessions/:token/answers", quizHandler.SubmitAnswer)
@@ -113,8 +107,6 @@ func main() {
 	api.GET("/group/:access_code/info", quizHandler.GetGroupSessionInfo)
 	api.GET("/group/:access_code/leaderboard", quizHandler.GetLeaderboard)
 
-	// Live group game (Kahoot-style). Host control endpoints authorize via the
-	// host_token returned at creation, so they need no JWT middleware here.
 	live := api.Group("/live")
 	{
 		live.GET("/:pin", liveHandler.Info)
@@ -127,15 +119,12 @@ func main() {
 		live.GET("/:pin/host", liveHandler.HostStream)
 	}
 
-	// Protected (teacher)
 	protected := api.Group("/")
 	protected.Use(middleware.Auth(authSvc, userRepo))
 	{
-		// Profile
 		protected.GET("/me", authHandler.Me)
 		protected.PUT("/me", authHandler.UpdateMe)
 
-		// Quiz CRUD
 		protected.GET("/quizzes", quizHandler.List)
 		protected.GET("/quizzes/:id", quizHandler.Get)
 		protected.PUT("/quizzes/:id", quizHandler.Update)
@@ -145,19 +134,11 @@ func main() {
 		protected.GET("/quizzes/:id/stats.csv", quizHandler.StatsCSV)
 		protected.GET("/quizzes/:id/sessions/:sessionId", quizHandler.SessionDetails)
 		protected.POST("/quizzes/:id/questions/:qid/regenerate", quizHandler.RegenerateQuestion)
-
-		// Загрузка картинок для вопросов (учитель).
 		protected.POST("/uploads/image", quizHandler.UploadImage)
-
-		// Session (personal link) creation — teacher only
 		protected.POST("/quizzes/:id/sessions", quizHandler.CreateSession)
-
 		protected.POST("/quizzes/:id/group-sessions", quizHandler.CreateGroupSession)
-
-		// Live game creation — teacher only.
 		protected.POST("/quizzes/:id/live", liveHandler.CreateGame)
 
-		// Generate (rate-limited)
 		genGroup := protected.Group("/quizzes")
 		genGroup.Use(middleware.RateLimit(userRepo, cfg.RateLimit))
 		genGroup.POST("/generate", quizHandler.Generate)
@@ -165,10 +146,10 @@ func main() {
 
 	// ── Server ────────────────────────────────────────────────────────────────
 	srv := &http.Server{
-		Addr:         ":" + cfg.App.Port, // ← :8080 = слушает ВСЕ интерфейсы (0.0.0.0)
+		Addr:         ":" + cfg.App.Port,
 		Handler:      r,
 		ReadTimeout:  15 * time.Second,
-		WriteTimeout: 120 * time.Second, // generous for LLM calls
+		WriteTimeout: 120 * time.Second,
 		IdleTimeout:  60 * time.Second,
 	}
 
@@ -179,7 +160,6 @@ func main() {
 		}
 	}()
 
-	// Graceful shutdown
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
@@ -193,25 +173,21 @@ func main() {
 	log.Println("Server stopped.")
 }
 
-// ← НОВАЯ ФУНКЦИЯ: CORS middleware
 func corsMiddleware(cfg config.CORSConfig) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		origin := c.Request.Header.Get("Origin")
 
-		// Если нет Origin — это не CORS-запрос, просто продолжаем
 		if origin == "" {
 			c.Next()
 			return
 		}
 
-		// Проверяем, разрешён ли origin
 		isAllowed := false
 		for _, pattern := range cfg.AllowedOrigins {
 			if pattern == "*" || pattern == origin {
 				isAllowed = true
 				break
 			}
-			// Поддержка wildcard: https://*.ngrok.io
 			if strings.HasPrefix(pattern, "https://*.") {
 				suffix := strings.TrimPrefix(pattern, "https://*.")
 				if strings.HasPrefix(origin, "https://") && strings.HasSuffix(origin, suffix) {
@@ -228,10 +204,9 @@ func corsMiddleware(cfg config.CORSConfig) gin.HandlerFunc {
 			}
 			c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS, PATCH")
 			c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, Accept")
-			c.Header("Access-Control-Max-Age", "86400") // кэш preflight 24 часа
+			c.Header("Access-Control-Max-Age", "86400")
 		}
 
-		// Обработка preflight-запросов
 		if c.Request.Method == http.MethodOptions {
 			c.AbortWithStatus(http.StatusNoContent)
 			return

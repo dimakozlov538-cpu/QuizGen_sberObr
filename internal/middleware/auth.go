@@ -10,9 +10,6 @@ import (
 	"github.com/quizgen/quizgen/internal/service"
 )
 
-// Auth extracts and validates the Bearer token; sets user_id in context.
-// userRepo используется для проверки, что юзер из токена ещё существует в БД
-// (после очистки/пересоздания БД токены становятся «висячими»).
 func Auth(authSvc *service.AuthService, userRepo *repository.UserRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		header := c.GetHeader("Authorization")

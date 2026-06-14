@@ -20,7 +20,6 @@ import (
 	"github.com/quizgen/quizgen/internal/models"
 )
 
-// LLMService wraps the LLM API for quiz generation.
 type LLMService struct {
 	cfg    config.LLMConfig
 	client *http.Client
@@ -43,8 +42,6 @@ func NewLLMService(cfg config.LLMConfig) *LLMService {
 	}
 }
 
-// RegenerateQuestion asks the LLM to produce a fresh question on the same topic,
-// matching the same type and quiz context.
 func (s *LLMService) RegenerateQuestion(ctx context.Context, quizCtx, oldQuestion string, qType models.QuestionType) (*models.GeneratedQuestion, error) {
 	prompt := fmt.Sprintf(`You are an expert teacher. Generate ONE replacement quiz question.
 Language: Russian. Type: %s.
@@ -89,29 +86,19 @@ RESPOND ONLY WITH VALID JSON (no markdown, no preamble):
 	return &gq, nil
 }
 
-// batchSize — сколько вопросов запрашиваем у модели за один вызов. Большие
-// запросы (30+) не влезают в лимит токенов: ответ обрывается на середине JSON
-// и до пользователя доходит лишь часть вопросов. Поэтому крупные квизы
-// генерируем порциями и сшиваем результат.
 const batchSize = 10
 
-// GenerateQuiz calls the LLM and returns a structured quiz with the requested
-// number of questions. Большие квизы генерируются несколькими запросами, чтобы
-// ответ не обрезался лимитом токенов, а недобор добивается повторными вызовами.
 func (s *LLMService) GenerateQuiz(ctx context.Context, req *models.GenerateQuizRequest) (*models.GeneratedQuiz, error) {
 	target := req.QuestionCount
 	if target <= 0 {
 		target = 10
 	}
 
-	// Белый список типов: то же значение по умолчанию, что и в buildPrompt.
 	allowed := allowedTypeSet(req.QuestionTypes)
 
 	result := &models.GeneratedQuiz{}
-	var avoid []string // тексты уже сгенерированных вопросов — чтобы не повторяться
+	var avoid []string
 
-	// Запас итераций: даже если каждый батч недодаёт вопросы, не уходим в
-	// бесконечный цикл. Хватает с большим запасом на target/batchSize батчей.
 	maxAttempts := target/batchSize + 4
 	for attempt := 0; len(result.Questions) < target && attempt < maxAttempts; attempt++ {
 		need := target - len(result.Questions)
@@ -121,7 +108,6 @@ func (s *LLMService) GenerateQuiz(ctx context.Context, req *models.GenerateQuizR
 
 		batch, err := s.generateBatch(ctx, req, need, avoid)
 		if err != nil {
-			// Уже что-то набрали — отдаём это, а не падаем целиком.
 			if len(result.Questions) > 0 {
 				break
 			}
@@ -135,8 +121,6 @@ func (s *LLMService) GenerateQuiz(ctx context.Context, req *models.GenerateQuizR
 			result.Title = batch.Title
 		}
 		for _, q := range batch.Questions {
-			// Защита от нарушений: отбрасываем типы вне белого списка —
-			// недостающие вопросы добьются на следующей итерации.
 			if !allowed[string(q.Type)] {
 				continue
 			}
@@ -148,19 +132,15 @@ func (s *LLMService) GenerateQuiz(ctx context.Context, req *models.GenerateQuizR
 	if len(result.Questions) == 0 {
 		return nil, fmt.Errorf("no questions generated")
 	}
-	// На случай, если последний батч слегка перебрал — обрезаем до запрошенного.
 	if len(result.Questions) > target {
 		result.Questions = result.Questions[:target]
 	}
 	return result, nil
 }
 
-// generateBatch запрашивает у модели count вопросов, исключая темы из avoid.
 func (s *LLMService) generateBatch(ctx context.Context, req *models.GenerateQuizRequest, count int, avoid []string) (*models.GeneratedQuiz, error) {
 	prompt := s.buildPrompt(req, count, avoid)
 
-	// Масштабируем лимит токенов под размер батча, иначе ответ обрезается
-	// на середине JSON и парсинг теряет часть вопросов.
 	maxTokens := 2000 + count*500
 
 	body, err := s.callAPI(ctx, prompt, maxTokens)
@@ -177,8 +157,6 @@ func (s *LLMService) generateBatch(ctx context.Context, req *models.GenerateQuiz
 
 // ── Prompt construction ───────────────────────────────────────────────────────
 
-// resolveTypes возвращает выбранные типы вопросов либо дефолт (single+multiple),
-// если пользователь ничего не выбрал.
 func resolveTypes(types []models.QuestionType) []models.QuestionType {
 	if len(types) == 0 {
 		return []models.QuestionType{models.QuestionTypeSingle, models.QuestionTypeMultiple}
@@ -186,7 +164,6 @@ func resolveTypes(types []models.QuestionType) []models.QuestionType {
 	return types
 }
 
-// allowedTypeSet — множество допустимых типов (строками) для фильтрации ответа.
 func allowedTypeSet(types []models.QuestionType) map[string]bool {
 	set := make(map[string]bool)
 	for _, t := range resolveTypes(types) {
@@ -238,7 +215,6 @@ CONTEXT:
 
 `, lang, count, count, req.Subject, req.Grade, req.Topic, strings.Join(typeStr, ", "), difficulty, tone, blooms))
 
-	// Список ранее сгенерированных вопросов — чтобы батчи не дублировали темы.
 	if len(avoid) > 0 {
 		sb.WriteString("ALREADY GENERATED — DO NOT repeat or paraphrase these questions, cover NEW aspects of the topic:\n")
 		for _, q := range avoid {
@@ -268,8 +244,6 @@ its scope and rephrase rather than fabricate.
 `, text))
 	}
 
-	// Жёсткое ограничение по типам: модель обязана использовать ТОЛЬКО выбранные
-	// типы. Без этого она всё равно подмешивает true_false и пр.
 	allowed := make(map[string]bool, len(typeStr))
 	for _, t := range typeStr {
 		allowed[t] = true
@@ -281,8 +255,6 @@ its scope and rephrase rather than fabricate.
    This is a STRICT whitelist. Do NOT output a question of any other type under any circumstances.
    The "type" field of EVERY question MUST be one of: %s.`, strings.Join(typeStr, ", "), strings.Join(typeStr, ", ")))
 
-	// Правила перечисляем только для разрешённых типов, чтобы не "напоминать"
-	// модели про неактивные форматы.
 	n := 3
 	if allowed["single"] {
 		sb.WriteString(fmt.Sprintf("\n%d. For \"single\" type: exactly 1 correct answer, 3 plausible distractors based on COMMON STUDENT MISTAKES.", n))
@@ -312,7 +284,6 @@ its scope and rephrase rather than fabricate.
 			"misreadings of it, not unrelated trivia.", n))
 	}
 
-	// Пример схемы строим под первый разрешённый тип, чтобы не навязывать "single".
 	exampleType := "single"
 	if len(typeStr) > 0 {
 		exampleType = typeStr[0]
@@ -398,7 +369,6 @@ func (s *LLMService) callAPI(ctx context.Context, prompt string, maxTokens int) 
 		return s.callGigaChat(ctx, prompt, clampTokens(maxTokens, 16384))
 	}
 
-	// Если выбран OpenAI/DeepSeek провайдер
 	if provider == "openai" {
 		reqBody := openAIRequest{
 			Model:     s.cfg.Model,
@@ -447,7 +417,6 @@ func (s *LLMService) callAPI(ctx context.Context, prompt string, maxTokens int) 
 		return oar.Choices[0].Message.Content, nil
 	}
 
-	// Дефолтная логика Anthropic Claude
 	reqBody := anthropicRequest{
 		Model:     s.cfg.Model,
 		MaxTokens: clampTokens(maxTokens, 8192),
@@ -589,7 +558,6 @@ func (s *LLMService) gigaToken_(ctx context.Context) (string, error) {
 	}
 
 	s.gigaToken = tr.AccessToken
-	// expires_at приходит в миллисекундах Unix
 	if tr.ExpiresAt > 0 {
 		s.gigaExpires = time.UnixMilli(tr.ExpiresAt)
 	} else {
@@ -634,7 +602,6 @@ func (s *LLMService) callGigaChat(ctx context.Context, prompt string, maxTokens 
 		return "", err
 	}
 	if resp.StatusCode == http.StatusUnauthorized {
-		// Токен мог протухнуть — сбрасываем и пробуем еще раз.
 		s.gigaMu.Lock()
 		s.gigaToken = ""
 		s.gigaExpires = time.Time{}
@@ -657,14 +624,9 @@ func (s *LLMService) callGigaChat(ctx context.Context, prompt string, maxTokens 
 // ── Response parsing ──────────────────────────────────────────────────────────
 
 func parseGeneratedQuiz(raw string) (*models.GeneratedQuiz, error) {
-	// LLM иногда отдаёт байты из Windows-1252 (0x97 = em-dash и т.п.),
-	// которые Postgres отвергает как невалидный UTF-8. Чистим перед парсингом.
 	raw = sanitizeUTF8(raw)
 	raw = strings.TrimSpace(raw)
 	raw = stripCodeFences(raw)
-	// Отрезаем любую преамбулу/мусор до первой `{` и (по возможности)
-	// после соответствующей `}` — это устраняет ошибки вида
-	// «invalid character '/' looking for beginning of value».
 	raw = extractJSONObject(raw)
 	cleaned := stripTrailingCommas(raw)
 
@@ -673,22 +635,16 @@ func parseGeneratedQuiz(raw string) (*models.GeneratedQuiz, error) {
 		return &quiz, nil
 	}
 
-	// Ответ мог быть обрезан по лимиту токенов (частый случай при большом
-	// числе вопросов) — JSON невалиден целиком, но отдельные вопросы внутри
-	// массива завершены. Спасаем все полностью разобранные вопросы.
 	if salvaged := salvageQuiz(cleaned); salvaged != nil && len(salvaged.Questions) > 0 {
 		return salvaged, nil
 	}
 
-	// Возвращаем осмысленную ошибку из обычного парсинга.
 	if err := json.Unmarshal([]byte(cleaned), &quiz); err != nil {
 		return nil, err
 	}
 	return nil, fmt.Errorf("no questions in generated quiz")
 }
 
-// salvageQuiz вытаскивает заголовок и все полностью завершённые объекты-вопросы
-// из (возможно) усечённого JSON-ответа модели.
 func salvageQuiz(raw string) *models.GeneratedQuiz {
 	qi := strings.Index(raw, `"questions"`)
 	if qi < 0 {
@@ -715,8 +671,6 @@ func salvageQuiz(raw string) *models.GeneratedQuiz {
 	return quiz
 }
 
-// extractObjects собирает все верхнеуровневые объекты `{...}` из тела массива,
-// корректно пропуская строки. Незакрытый (усечённый) последний объект отбрасывается.
 func extractObjects(s string) []string {
 	var objs []string
 	depth, objStart := 0, -1
@@ -750,15 +704,13 @@ func extractObjects(s string) []string {
 			}
 		case ']':
 			if depth == 0 {
-				return objs // конец массива questions
+				return objs
 			}
 		}
 	}
 	return objs
 }
 
-// extractJSONObject обрезает строку до первой `{` и, если найден баланс скобок,
-// до соответствующей закрывающей `}`. При усечении возвращает хвост от первой `{`.
 func extractJSONObject(s string) string {
 	start := strings.IndexByte(s, '{')
 	if start < 0 {
@@ -794,7 +746,6 @@ func extractJSONObject(s string) string {
 	return s[start:]
 }
 
-// extractStringField извлекает значение строкового поля верхнего уровня (best-effort).
 func extractStringField(s, key string) string {
 	idx := strings.Index(s, `"`+key+`"`)
 	if idx < 0 {
@@ -837,7 +788,6 @@ func extractStringField(s, key string) string {
 	return b.String()
 }
 
-// stripCodeFences снимает markdown-обёртку ```json ... ``` вокруг ответа.
 func stripCodeFences(s string) string {
 	s = strings.TrimSpace(s)
 	s = strings.TrimPrefix(s, "```json")
@@ -847,7 +797,6 @@ func stripCodeFences(s string) string {
 	return strings.TrimSpace(s)
 }
 
-// clampTokens ограничивает запрошенный лимит токенов сверху значением max.
 func clampTokens(n, max int) int {
 	if n > max {
 		return max
@@ -855,8 +804,6 @@ func clampTokens(n, max int) int {
 	return n
 }
 
-// stripTrailingCommas удаляет лишние запятые перед `}` или `]`,
-// которые LLM часто оставляют в JSON. Запятые внутри строк не трогаются.
 func stripTrailingCommas(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
@@ -886,7 +833,7 @@ func stripTrailingCommas(s string) string {
 				j++
 			}
 			if j < len(s) && (s[j] == '}' || s[j] == ']') {
-				continue // запятая лишняя — пропускаем
+				continue
 			}
 		}
 		b.WriteByte(c)
@@ -894,10 +841,6 @@ func stripTrailingCommas(s string) string {
 	return b.String()
 }
 
-// sanitizeUTF8 переводит строку в валидный UTF-8 и пригодный для Postgres-полей вид:
-// - байты Windows-1252 (0x80–0x9F) маппятся в Unicode-эквиваленты;
-// - прочие невалидные байты отбрасываются;
-// - NUL-байты (0x00) удаляются — Postgres не принимает их в text/varchar даже как валидный UTF-8.
 func sanitizeUTF8(s string) string {
 	if utf8.ValidString(s) && !strings.ContainsRune(s, 0) {
 		return s
@@ -923,7 +866,6 @@ func sanitizeUTF8(s string) string {
 	return b.String()
 }
 
-// windows1252Map покрывает позиции 0x80–0x9F, где UTF-8 и Windows-1252 расходятся.
 var windows1252Map = map[byte]rune{
 	0x80: '€', 0x82: '‚', 0x83: 'ƒ', 0x84: '„',
 	0x85: '…', 0x86: '†', 0x87: '‡', 0x88: 'ˆ',

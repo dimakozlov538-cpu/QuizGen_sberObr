@@ -10,7 +10,6 @@ import (
 	"github.com/joho/godotenv"
 )
 
-// Config holds all application configuration loaded from environment.
 type Config struct {
 	App       AppConfig
 	DB        DBConfig
@@ -48,10 +47,8 @@ type LLMConfig struct {
 	APIKey   string
 	Model    string
 	BaseURL  string
-	// Scope используется только для GigaChat: GIGACHAT_API_PERS | GIGACHAT_API_B2B | GIGACHAT_API_CORP
-	Scope string
-	// ChatURL используется только для GigaChat — отдельный хост для /chat/completions.
-	ChatURL string
+	Scope    string
+	ChatURL  string
 }
 
 type RateLimitConfig struct {
@@ -74,9 +71,7 @@ type CORSConfig struct {
 	AllowCredentials bool
 }
 
-// Load reads .env (if present) then environment variables.
 func Load() (*Config, error) {
-	// Best-effort: load .env file (ignored in production where env is set externally)
 	_ = godotenv.Load()
 
 	cfg := &Config{
@@ -119,7 +114,6 @@ func Load() (*Config, error) {
 		TTL: time.Duration(sessionTTLHours) * time.Hour,
 	}
 
-	// CORS config
 	cfg.CORS = CORSConfig{
 		AllowedOrigins:   getEnvSlice("CORS_ALLOWED_ORIGINS", ","),
 		AllowCredentials: getEnvBool("CORS_ALLOW_CREDENTIALS", true),
@@ -144,7 +138,6 @@ func getEnvInt(key string, fallback int) int {
 	return fallback
 }
 
-// ← НОВЫЕ ХЕЛПЕРЫ ДЛЯ CORS
 func getEnvSlice(key, sep string) []string {
 	if v := os.Getenv(key); v != "" {
 		parts := strings.Split(v, sep)

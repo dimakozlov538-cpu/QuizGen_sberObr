@@ -13,9 +13,6 @@ import (
 	"github.com/quizgen/quizgen/internal/service"
 )
 
-// LiveHandler exposes the Kahoot-style synchronous group game. The host drives
-// progression; players answer the same question at the same time. Real-time
-// updates are delivered over Server-Sent Events (SSE).
 type LiveHandler struct {
 	hub     *service.LiveHub
 	quizSvc *service.QuizService
@@ -25,7 +22,6 @@ func NewLiveHandler(hub *service.LiveHub, quizSvc *service.QuizService) *LiveHan
 	return &LiveHandler{hub: hub, quizSvc: quizSvc}
 }
 
-// ── POST /api/quizzes/:id/live ── (teacher) create a live game from a quiz ──────
 func (h *LiveHandler) CreateGame(c *gin.Context) {
 	userID := mustUserID(c)
 	quizID, err := uuid.Parse(c.Param("id"))
@@ -54,7 +50,6 @@ func (h *LiveHandler) CreateGame(c *gin.Context) {
 	})
 }
 
-// ── GET /api/live/:pin ── (public) lightweight info for the join screen ─────────
 func (h *LiveHandler) Info(c *gin.Context) {
 	game := h.hub.Get(c.Param("pin"))
 	if game == nil {
@@ -67,7 +62,6 @@ func (h *LiveHandler) Info(c *gin.Context) {
 	})
 }
 
-// ── POST /api/live/:pin/join ── (public) player joins the lobby ─────────────────
 func (h *LiveHandler) Join(c *gin.Context) {
 	game := h.hub.Get(c.Param("pin"))
 	if game == nil {
@@ -98,7 +92,6 @@ func (h *LiveHandler) Join(c *gin.Context) {
 	})
 }
 
-// ── POST /api/live/:pin/answer ── (public) player submits one answer ────────────
 func (h *LiveHandler) Answer(c *gin.Context) {
 	game := h.hub.Get(c.Param("pin"))
 	if game == nil {
@@ -120,7 +113,6 @@ func (h *LiveHandler) Answer(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 
-// ── POST /api/live/:pin/{start,next,end} ── (host) ──────────────────────────────
 func (h *LiveHandler) Start(c *gin.Context) { h.hostAction(c, "start") }
 func (h *LiveHandler) Next(c *gin.Context)  { h.hostAction(c, "next") }
 func (h *LiveHandler) End(c *gin.Context)   { h.hostAction(c, "end") }
@@ -152,7 +144,6 @@ func (h *LiveHandler) hostAction(c *gin.Context, action string) {
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 
-// ── GET /api/live/:pin/stream?player_id=… ── (public) player SSE feed ───────────
 func (h *LiveHandler) PlayerStream(c *gin.Context) {
 	game := h.hub.Get(c.Param("pin"))
 	if game == nil {
@@ -185,9 +176,6 @@ func (h *LiveHandler) HostStream(c *gin.Context) {
 	streamSSE(c, ch, snapshot)
 }
 
-// streamSSE drives the long-lived SSE response: it sends an initial snapshot so
-// (re)connecting clients sync immediately, then forwards events, with a periodic
-// heartbeat comment to keep proxies from closing an idle connection.
 func streamSSE(c *gin.Context, ch <-chan service.LiveEvent, snapshot service.LiveEvent) {
 	flusher, ok := c.Writer.(http.Flusher)
 	if !ok {
@@ -199,12 +187,9 @@ func streamSSE(c *gin.Context, ch <-chan service.LiveEvent, snapshot service.Liv
 	h.Set("Content-Type", "text/event-stream")
 	h.Set("Cache-Control", "no-cache")
 	h.Set("Connection", "keep-alive")
-	h.Set("X-Accel-Buffering", "no") // disable proxy buffering (nginx/cloudflared)
+	h.Set("X-Accel-Buffering", "no")
 	c.Writer.WriteHeader(http.StatusOK)
 
-	// Снимаем дедлайн записи именно для этого ответа: иначе server.WriteTimeout
-	// (120 c) принудительно рвёт долгоживущий SSE-стрим, и игра «переподключается»
-	// посреди раунда. Для обычных эндпоинтов таймаут остаётся в силе.
 	rc := http.NewResponseController(c.Writer)
 	_ = rc.SetWriteDeadline(time.Time{})
 

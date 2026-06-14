@@ -16,7 +16,6 @@ import (
 	"github.com/quizgen/quizgen/internal/repository"
 )
 
-// AuthService handles registration, login, and JWT-like token management.
 type AuthService struct {
 	userRepo  *repository.UserRepository
 	secretKey []byte
@@ -77,7 +76,6 @@ func (s *AuthService) Login(ctx context.Context, req *models.LoginRequest) (*mod
 	return &models.AuthResponse{Token: token, User: *user}, nil
 }
 
-// GetProfile возвращает текущего пользователя по ID.
 func (s *AuthService) GetProfile(ctx context.Context, userID uuid.UUID) (*models.User, error) {
 	user, err := s.userRepo.GetByID(ctx, userID)
 	if err != nil || user == nil {
@@ -86,14 +84,12 @@ func (s *AuthService) GetProfile(ctx context.Context, userID uuid.UUID) (*models
 	return user, nil
 }
 
-// UpdateProfile меняет имя/email и (опционально) пароль текущего пользователя.
 func (s *AuthService) UpdateProfile(ctx context.Context, userID uuid.UUID, req *models.UpdateProfileRequest) (*models.User, error) {
 	user, err := s.userRepo.GetByID(ctx, userID)
 	if err != nil || user == nil {
 		return nil, fmt.Errorf("user not found")
 	}
 
-	// Email должен оставаться уникальным.
 	if req.Email != user.Email {
 		existing, err := s.userRepo.GetByEmail(ctx, req.Email)
 		if err != nil {
@@ -104,7 +100,6 @@ func (s *AuthService) UpdateProfile(ctx context.Context, userID uuid.UUID, req *
 		}
 	}
 
-	// Смена пароля — только при верном текущем пароле.
 	if req.NewPassword != "" {
 		if len(req.NewPassword) < 8 {
 			return nil, fmt.Errorf("new password must be at least 8 characters")
@@ -129,21 +124,18 @@ func (s *AuthService) UpdateProfile(ctx context.Context, userID uuid.UUID, req *
 	return user, nil
 }
 
-// VerifyToken validates a token and returns the user ID.
 func (s *AuthService) VerifyToken(token string) (uuid.UUID, error) {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
 		return uuid.Nil, fmt.Errorf("malformed token")
 	}
 
-	// Verify signature
 	msg := parts[0] + "." + parts[1]
 	expectedSig := s.sign(msg)
 	if parts[2] != expectedSig {
 		return uuid.Nil, fmt.Errorf("invalid signature")
 	}
 
-	// Decode payload
 	payloadJSON, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil {
 		return uuid.Nil, err

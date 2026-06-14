@@ -11,14 +11,6 @@ import (
 	"github.com/quizgen/quizgen/internal/models"
 )
 
-// ── Live (Kahoot-style) group quiz ────────────────────────────────────────────
-//
-// A LiveGame is a synchronous, host-driven session held entirely in memory:
-// the host shows a PIN on a big screen, players join with a nickname, then the
-// host walks everyone through the same question at the same time. Faster correct
-// answers earn more points. State lives in memory because a game is ephemeral
-// (it exists only while the class is playing) and the deployment is single-node.
-
 type GamePhase string
 
 const (
@@ -29,12 +21,11 @@ const (
 )
 
 const (
-	defaultQuestionSecs = 20
+	defaultQuestionSecs  = 20
 	maxPointsPerQuestion = 1000
 	minPointsForCorrect  = 500
 )
 
-// LiveEvent is one Server-Sent Event pushed to a subscriber.
 type LiveEvent struct {
 	Type string         `json:"-"`
 	Data map[string]any `json:"data"`
@@ -51,7 +42,7 @@ type liveQuestion struct {
 	Text      string
 	Type      string
 	Image     string
-	TimeLimit int // seconds
+	TimeLimit int
 	Answers   []liveAnswer
 }
 
@@ -60,14 +51,13 @@ type livePlayer struct {
 	Name        string
 	Score       int
 	Streak      int
-	answered    bool   // answered the current question?
-	answeredID  string // which answer was selected for current question
-	lastGain    int    // points earned on the last revealed question
+	answered    bool
+	answeredID  string
+	lastGain    int
 	lastCorrect bool
 	subs        map[chan LiveEvent]struct{}
 }
 
-// LiveGame holds the full state of one running game. All access goes through mu.
 type LiveGame struct {
 	mu sync.Mutex
 
@@ -82,17 +72,16 @@ type LiveGame struct {
 	askedAt  time.Time
 	deadline time.Time
 	timer    *time.Timer
-	gen      int // generation counter, guards stale timer callbacks
+	gen      int
 
 	players map[string]*livePlayer
-	order   []string // player IDs in join order (stable)
+	order   []string
 
 	hostSubs  map[chan LiveEvent]struct{}
 	createdAt time.Time
 	lastTouch time.Time
 }
 
-// LiveHub owns all running games and prunes stale ones.
 type LiveHub struct {
 	mu    sync.Mutex
 	games map[string]*LiveGame
@@ -104,8 +93,6 @@ func NewLiveHub() *LiveHub {
 	return h
 }
 
-// janitor drops games that have been idle for over 4 hours so memory does not
-// grow without bound across many class sessions.
 func (h *LiveHub) janitor() {
 	ticker := time.NewTicker(30 * time.Minute)
 	defer ticker.Stop()
@@ -124,7 +111,6 @@ func (h *LiveHub) janitor() {
 	}
 }
 
-// CreateGame builds a new in-memory game from a quiz and its questions.
 func (h *LiveHub) CreateGame(quiz *models.Quiz, questions []models.Question) (*LiveGame, error) {
 	if len(questions) == 0 {
 		return nil, errors.New("quiz has no questions")
@@ -192,8 +178,6 @@ func (h *LiveHub) uniquePIN() string {
 
 // ── Player lifecycle ──────────────────────────────────────────────────────────
 
-// AddPlayer registers a nickname and returns the new player's id. Names must be
-// unique within a game (case-insensitive) so the leaderboard is unambiguous.
 func (g *LiveGame) AddPlayer(name string) (string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -222,8 +206,6 @@ func (g *LiveGame) HasPlayer(id string) bool {
 	return ok
 }
 
-// SubscribePlayer attaches a fresh channel to a player and returns the current
-// game snapshot so a late joiner (or a reconnect) immediately sees live state.
 func (g *LiveGame) SubscribePlayer(id string) (chan LiveEvent, LiveEvent, bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -279,9 +261,6 @@ func (g *LiveGame) Start(hostToken string) error {
 	return nil
 }
 
-// Next is context-aware: during a question it forces the reveal early; during a
-// reveal it advances to the next question (or ends the game). This mirrors the
-// host pressing "Next" on the Kahoot host screen.
 func (g *LiveGame) Next(hostToken string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -314,8 +293,6 @@ func (g *LiveGame) End(hostToken string) error {
 	return nil
 }
 
-// SubmitAnswer records a player's choice for the current question and awards
-// speed-scaled points for a correct tap. One answer per question, no changes.
 func (g *LiveGame) SubmitAnswer(playerID, answerID string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -370,14 +347,11 @@ func (g *LiveGame) SubmitAnswer(playerID, answerID string) error {
 	}
 	g.touch()
 
-	// Tell the host how many have answered.
 	g.broadcastHostLocked(LiveEvent{Type: "answers", Data: map[string]any{
 		"answered": g.answeredCountLocked(),
 		"total":    len(g.players),
 	}})
 
-	// Ответили все — раскрываем правильный ответ; иначе показываем тем, кто уже
-	// ответил, текущую таблицу лидеров, пока ждём остальных.
 	if g.answeredCountLocked() >= len(g.players) {
 		g.revealLocked()
 	} else {
@@ -413,7 +387,6 @@ func (g *LiveGame) askQuestionLocked() {
 
 	payload := g.questionPayloadLocked(false)
 	g.broadcastAllLocked(LiveEvent{Type: "question", Data: payload})
-	// Host gets the same question plus the correct answer to display.
 	g.broadcastHostLocked(LiveEvent{Type: "question", Data: g.questionPayloadLocked(true)})
 }
 
@@ -449,20 +422,18 @@ func (g *LiveGame) revealLocked() {
 	isLast := g.qIndex+1 >= len(g.Questions)
 
 	base := map[string]any{
-		"index":        g.qIndex,
-		"total":        len(g.Questions),
-		"correct_ids":  correctIDs,
-		"options":      options,
-		"leaderboard":  leaderboard,
-		"is_last":      isLast,
+		"index":       g.qIndex,
+		"total":       len(g.Questions),
+		"correct_ids": correctIDs,
+		"options":     options,
+		"leaderboard": leaderboard,
+		"is_last":     isLast,
 	}
 
-	// Host reveal: shared payload + answered count.
 	hostData := cloneMap(base)
 	hostData["answered"] = g.answeredCountLocked()
 	g.broadcastHostLocked(LiveEvent{Type: "reveal", Data: hostData})
 
-	// Each player gets the shared payload plus their personal result and rank.
 	ranks := g.rankMapLocked()
 	for _, p := range g.players {
 		pd := cloneMap(base)
@@ -508,8 +479,6 @@ func (g *LiveGame) finishLocked() {
 func (g *LiveGame) snapshotForPlayerLocked(p *livePlayer) LiveEvent {
 	switch g.phase {
 	case PhaseQuestion:
-		// Уже ответившему игроку при реконнекте показываем экран ожидания
-		// с таблицей лидеров, остальным — сам вопрос.
 		if p.answered {
 			return LiveEvent{Type: "waiting", Data: g.waitingDataLocked(p)}
 		}
@@ -517,7 +486,6 @@ func (g *LiveGame) snapshotForPlayerLocked(p *livePlayer) LiveEvent {
 		data["answered"] = p.answered
 		return LiveEvent{Type: "question", Data: data}
 	case PhaseReveal, PhaseEnded:
-		// Re-emit the most recent meaningful state for reconnecting players.
 		if g.phase == PhaseEnded {
 			ranks := g.rankMapLocked()
 			return LiveEvent{Type: "game_over", Data: map[string]any{
@@ -640,8 +608,6 @@ func (g *LiveGame) answeredCountLocked() int {
 	return n
 }
 
-// waitingDataLocked — данные экрана ожидания для уже ответившего игрока:
-// текущая таблица лидеров и его место, пока остальные ещё отвечают.
 func (g *LiveGame) waitingDataLocked(p *livePlayer) map[string]any {
 	ranks := g.rankMapLocked()
 	return map[string]any{
@@ -652,8 +618,6 @@ func (g *LiveGame) waitingDataLocked(p *livePlayer) map[string]any {
 	}
 }
 
-// broadcastWaitingLocked рассылает обновлённую таблицу лидеров всем, кто уже
-// ответил на текущий вопрос (счёт меняется по мере ответов остальных).
 func (g *LiveGame) broadcastWaitingLocked() {
 	for _, p := range g.players {
 		if !p.answered {
@@ -691,8 +655,6 @@ func (g *LiveGame) sendToPlayerLocked(p *livePlayer, ev LiveEvent) {
 
 func (g *LiveGame) touch() { g.lastTouch = time.Now() }
 
-// trySend never blocks the game loop: if a slow subscriber's buffer is full we
-// drop the event rather than stall every other player.
 func trySend(ch chan LiveEvent, ev LiveEvent) {
 	select {
 	case ch <- ev:
@@ -710,7 +672,6 @@ func cloneMap(m map[string]any) map[string]any {
 	return out
 }
 
-// equalFold compares names case-insensitively for ASCII and Cyrillic.
 func equalFold(a, b string) bool {
 	ra, rb := []rune(a), []rune(b)
 	if len(ra) != len(rb) {

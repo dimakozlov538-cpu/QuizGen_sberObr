@@ -14,7 +14,6 @@ import (
 	"github.com/quizgen/quizgen/internal/config"
 )
 
-// Connect opens a postgres connection pool and verifies connectivity.
 func Connect(cfg config.DBConfig) (*sql.DB, error) {
 	db, err := sql.Open("postgres", cfg.DSN())
 	if err != nil {
@@ -32,7 +31,6 @@ func Connect(cfg config.DBConfig) (*sql.DB, error) {
 	return db, nil
 }
 
-// Migrate runs all pending UP migrations from the ./migrations directory.
 func Migrate(db *sql.DB) error {
 	driver, err := postgres.WithInstance(db, &postgres.Config{})
 	if err != nil {

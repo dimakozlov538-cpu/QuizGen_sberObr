@@ -1,5 +1,3 @@
-// Package parser extracts plain text from uploaded documents.
-// Supported formats: .txt, .pdf, .docx, .pptx
 package parser
 
 import (
@@ -13,12 +11,9 @@ import (
 	"strings"
 )
 
-// ExtractText dispatches to the right extractor based on file extension / MIME.
-// Returns raw UTF-8 text suitable for LLM consumption.
 func ExtractText(filename string, data []byte) (string, error) {
 	ext := strings.ToLower(filepath.Ext(filename))
 
-	// Detect MIME for extra safety
 	detectedMIME := mime.TypeByExtension(ext)
 	_ = detectedMIME
 
@@ -43,8 +38,6 @@ func extractTXT(data []byte) (string, error) {
 }
 
 // ── PDF ───────────────────────────────────────────────────────────────────────
-// Minimal PDF text-layer extractor. Reads BT...ET blocks and decodes
-// parenthesised strings. Sufficient for typical school-grade PDFs.
 
 func extractPDF(data []byte) (string, error) {
 	content := string(data)
@@ -64,7 +57,6 @@ func extractPDF(data []byte) (string, error) {
 		block := content[btStart : btStart+etEnd+2]
 		btIdx = btStart + etEnd + 2
 
-		// Extract parenthesised strings: (text)
 		i := 0
 		for i < len(block) {
 			if block[i] == '(' {
@@ -92,15 +84,12 @@ func extractPDF(data []byte) (string, error) {
 }
 
 // ── DOCX ──────────────────────────────────────────────────────────────────────
-// DOCX is a ZIP archive containing word/document.xml.
 
 func extractDOCX(data []byte) (string, error) {
 	return extractOOXMLText(data, "word/document.xml")
 }
 
 // ── PPTX ──────────────────────────────────────────────────────────────────────
-// PPTX is a ZIP archive containing ppt/slides/slide*.xml.
-
 func extractPPTX(data []byte) (string, error) {
 	r, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
@@ -151,7 +140,6 @@ func extractOOXMLText(data []byte, entry string) (string, error) {
 	return "", fmt.Errorf("entry %q not found in archive", entry)
 }
 
-// xmlTextContent reads an XML stream and returns all character data concatenated.
 func xmlTextContent(r io.Reader) (string, error) {
 	var sb strings.Builder
 	dec := xml.NewDecoder(r)

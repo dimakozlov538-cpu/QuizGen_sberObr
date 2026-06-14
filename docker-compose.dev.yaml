@@ -1,6 +1,5 @@
 version: "3.9"
 
-# Development override – mounts source code, runs with Air (hot reload)
 services:
   app:
     build:

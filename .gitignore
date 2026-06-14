@@ -1,4 +1,3 @@
-# Binaries
 bin/
 *.exe
 *.exe~
@@ -6,33 +5,25 @@ bin/
 *.so
 *.dylib
 
-# Go build cache
 /tmp/
 
-# Environment variables
 .env
 !.env.example
 
-# Uploads (user files should not be in repo)
 uploads/
 
-# IDE
 .idea/
 .vscode/
 *.swp
 *.swo
 
-# OS
 .DS_Store
 Thumbs.db
 
-# Test coverage
 coverage.out
 coverage.html
 
-# Air (live reload)
 .air.toml
 tmp/
 
-# Docker volumes (local dev)
 postgres_data/
